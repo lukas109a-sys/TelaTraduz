@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Rounded sunset coral-amber gradient background -->
+    <path android:pathData="M24,6 h60 a18,18 0 0 1 18,18 v60 a18,18 0 0 1 -18,18 h-60 a18,18 0 0 1 -18,-18 v-60 a18,18 0 0 1 18,-18 z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="98"
+                android:endY="98"
+                android:startX="10"
+                android:startY="10"
+                android:type="linear">
+                <item android:color="#FFFFB020" android:offset="0.0" />
+                <item android:color="#FFFF5F40" android:offset="0.55" />
+                <item android:color="#FFE11D74" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Back bubble (source text 'A') -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M24,25 h34 a8,8 0 0 1 8,8 v20 a8,8 0 0 1 -8,8 h-16 l-10,9 v-9 h-8 a8,8 0 0 1 -8,-8 v-20 a8,8 0 0 1 8,-8 z" />
+    <path
+        android:fillColor="#FFFF5F40"
+        android:pathData="M37,33 h5 l7,20 h-4.5 l-1.3,-4.2 h-7.4 l-1.3,4.2 h-4.5 z M39.5,38.2 l-2.4,7.4 h4.8 z" />
+    <!-- Front bubble (target script spark) -->
+    <path
+        android:fillColor="#FF111827"
+        android:pathData="M50,48 h34 a8,8 0 0 1 8,8 v20 a8,8 0 0 1 -8,8 h-8 v9 l-10,-9 h-16 a8,8 0 0 1 -8,-8 v-20 a8,8 0 0 1 8,-8 z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M57,57 h20 v3.5 h-8 v15 h-4 v-15 h-8 z" />
+    <path
+        android:fillColor="#FFFFB020"
+        android:pathData="M78,73 l2.5,-4.5 l2.5,4.5 l-2.5,4.5 z" />
+</vector>

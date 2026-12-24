@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TelaTraduz</string>
+    <string name="accessibility_service_label">TelaTraduz • Chat Mode</string>
+    <string name="accessibility_service_description">Optional: lets Chat Mode read the active message input box and auto-fill the translated reply when triggered. Zero data leaves your device in offline mode.</string>
+    <string name="notif_channel_name">Active Screen Translation</string>
+    <string name="notif_channel_desc">Keeps the floating bubble and screen capture ready for one-tap translation.</string>
+    <string name="notif_title">TelaTraduz active</string>
+    <string name="notif_text">Tap the floating bubble to translate the screen.</string>
+    <string name="notif_action_translate">Translate now</string>
+    <string name="notif_action_stop">Stop</string>
+</resources>

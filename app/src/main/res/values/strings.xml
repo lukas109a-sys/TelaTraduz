@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TelaTraduz</string>
+    <string name="accessibility_service_label">TelaTraduz • Modo Chat</string>
+    <string name="accessibility_service_description">Opcional: permite ler o texto digitado em apps de mensagens e preencher automaticamente o campo com a tradução quando você acionar o modo Chat. Nenhum dado sai do seu aparelho no modo offline.</string>
+    <string name="notif_channel_name">Tradução de Tela Ativa</string>
+    <string name="notif_channel_desc">Mantém a bolha flutuante e a captura de tela prontas para traduzir com 1 toque.</string>
+    <string name="notif_title">TelaTraduz ativo</string>
+    <string name="notif_text">Toque na bolha flutuante para traduzir a tela.</string>
+    <string name="notif_action_translate">Traduzir agora</string>
+    <string name="notif_action_stop">Parar</string>
+</resources>
