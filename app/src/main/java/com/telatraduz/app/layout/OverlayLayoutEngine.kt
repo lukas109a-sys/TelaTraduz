@@ -10,13 +10,16 @@ import kotlin.math.roundToInt
 
 /**
  * Pure Kotlin anti-overlap layout engine.
- * Directly solves the #1 readability issue reported in EZ Screen Translator reviews:
- * overlapping translated words in comics, manga, shopping apps, and small UI buttons.
+ * - In UI / Screen mode (comicMode = false): keeps each line anchored at its exact original
+ *   left edge and vertical row height, fitting Portuguese cleanly on 1 line so icons, checkboxes,
+ *   and adjacent rows stay untouched and crystal clear.
+ * - In Comic mode (comicMode = true): centers translated text inside speech bubbles, resolves
+ *   collisions vertically/horizontally, and expands vertical manga columns horizontally.
  */
 object OverlayLayoutEngine {
 
-    private const val CHAR_WIDTH_FACTOR = 0.56f
-    private const val LINE_HEIGHT_FACTOR = 1.24f
+    private const val CHAR_WIDTH_FACTOR = 0.54f
+    private const val LINE_HEIGHT_FACTOR = 1.22f
 
     fun layout(
         blocks: List<DetectedBlock>,
@@ -24,29 +27,37 @@ object OverlayLayoutEngine {
         viewportWidth: Float,
         viewportHeight: Float,
         fontScale: Float = 1.0f,
-        comicMode: Boolean = true,
+        comicMode: Boolean = false,
         antiOverlap: Boolean = true,
-        overlayAlpha: Float = 0.92f
+        overlayAlpha: Float = 0.96f
     ): List<PlacedTranslation> {
         if (blocks.isEmpty()) return emptyList()
 
         val safeW = viewportWidth.coerceAtLeast(200f)
         val safeH = viewportHeight.coerceAtLeast(200f)
-        val minPadding = 6f
-        val marginBetweenBoxes = if (comicMode) 6f else 4f
+        val marginBetweenBoxes = if (comicMode) 6f else 2f
 
         val drafts = blocks.mapIndexed { idx, block ->
             val translated = translatedTexts.getOrNull(idx)?.trim().orEmpty().ifEmpty { block.text }
-            val fit = fitTextInBox(
-                text = translated,
-                original = block.box,
-                viewportWidth = safeW,
-                viewportHeight = safeH,
-                fontScale = fontScale,
-                comicMode = comicMode,
-                isVerticalSource = block.isVertical,
-                padding = minPadding
-            )
+            val fit = if (!comicMode && block.lineCount <= 1 && !block.isVertical) {
+                fitSingleUiLine(
+                    text = translated,
+                    original = block.box,
+                    viewportWidth = safeW,
+                    viewportHeight = safeH,
+                    fontScale = fontScale
+                )
+            } else {
+                fitComicOrMultiLine(
+                    text = translated,
+                    original = block.box,
+                    viewportWidth = safeW,
+                    viewportHeight = safeH,
+                    fontScale = fontScale,
+                    comicMode = comicMode,
+                    isVerticalSource = block.isVertical
+                )
+            }
             val bgColor = applyAlpha(block.backgroundColor, overlayAlpha)
             val textColor = pickContrastTextColor(block.sampleLuma)
 
@@ -60,15 +71,17 @@ object OverlayLayoutEngine {
                 lines = fit.lines,
                 backgroundColor = bgColor,
                 textColor = textColor,
-                isVerticalSource = block.isVertical
+                isVerticalSource = block.isVertical,
+                leftAligned = !comicMode && !block.isVertical,
+                singleLine = !comicMode && block.lineCount <= 1 && !block.isVertical
             )
         }.sortedBy { it.originalBox.top }
             .toMutableList()
 
         if (!antiOverlap || drafts.size <= 1) return drafts
 
-        // Iterative collision resolution: push colliding boxes gently down/up or shrink slightly
-        val maxIterations = 10
+        // Gentle collision resolution so boxes never pile over one another
+        val maxIterations = 8
         repeat(maxIterations) {
             var hadCollision = false
             for (i in drafts.indices) {
@@ -83,12 +96,9 @@ object OverlayLayoutEngine {
                             max(a.displayBox.top, b.displayBox.top) + marginBetweenBoxes
 
                         if (overlapY <= overlapX * 1.4f) {
-                            // Prefer pushing vertically (most natural in comics, news feeds & chats)
                             val pushDown = ceil(overlapY / 2f)
                             val shiftedA = clampToViewport(a.displayBox.shift(0f, -pushDown), safeW, safeH)
                             val shiftedB = clampToViewport(b.displayBox.shift(0f, pushDown), safeW, safeH)
-
-                            // If viewport boundary kept them colliding, push remaining delta downward or shrink
                             if (shiftedA.intersects(shiftedB, padding = 1f)) {
                                 val extra = (shiftedA.bottom - shiftedB.top) + marginBetweenBoxes
                                 val retryB = clampToViewport(shiftedB.shift(0f, extra), safeW, safeH)
@@ -104,7 +114,6 @@ object OverlayLayoutEngine {
                                 drafts[j] = b.copy(displayBox = shiftedB)
                             }
                         } else {
-                            // Push horizontally for side-by-side shopping badges or game buttons
                             val push = ceil(overlapX / 2f)
                             val (leftIdx, rightIdx) = if (a.displayBox.centerX <= b.displayBox.centerX) {
                                 i to j
@@ -136,24 +145,76 @@ object OverlayLayoutEngine {
         val lines: List<String>
     )
 
-    private fun fitTextInBox(
+    /**
+     * Exact native UI line replacement:
+     * - Left edge anchored at original.left (never covers checkboxes, avatars, or icons!)
+     * - Vertical bounds snugly match the original line height
+     * - Automatically scales font down smoothly if the Portuguese translation is longer than English
+     */
+    private fun fitSingleUiLine(
+        text: String,
+        original: BoxRect,
+        viewportWidth: Float,
+        viewportHeight: Float,
+        fontScale: Float
+    ): FitResult {
+        val padX = max(4f, original.height * 0.14f)
+        val padY = max(3f, original.height * 0.10f)
+
+        val minFont = (12f * fontScale).coerceAtLeast(10f)
+        // DPI-aware target font matching the captured glyph height (~78% of line bbox height)
+        val idealFont = ((original.height * 0.78f) * fontScale).coerceIn(minFont, 58f)
+
+        // Compute ideal width for 1-line rendering, allowing gentle rightward expansion up to screen margin
+        val maxAllowedRight = viewportWidth - 20f
+        val left = (original.left - padX).coerceIn(4f, viewportWidth - 40f)
+        val availWidth = (maxAllowedRight - left).coerceAtLeast(original.width + padX * 2f)
+
+        var chosenFont = idealFont
+        val estWidth = text.length * idealFont * CHAR_WIDTH_FACTOR + padX * 2f
+        if (estWidth > availWidth) {
+            chosenFont = ((availWidth - padX * 2f) / (text.length.coerceAtLeast(1) * CHAR_WIDTH_FACTOR))
+                .coerceIn(minFont, idealFont)
+        }
+
+        val fittedW = (text.length * chosenFont * CHAR_WIDTH_FACTOR + padX * 2f)
+            .coerceIn(original.width + padX * 2f, availWidth)
+
+        val box = clampToViewport(
+            BoxRect(
+                left = left,
+                top = original.top - padY,
+                right = min(left + fittedW, maxAllowedRight),
+                bottom = original.bottom + padY
+            ),
+            viewportWidth,
+            viewportHeight
+        )
+
+        return FitResult(
+            box = box,
+            fontSizePx = chosenFont,
+            lines = listOf(text)
+        )
+    }
+
+    private fun fitComicOrMultiLine(
         text: String,
         original: BoxRect,
         viewportWidth: Float,
         viewportHeight: Float,
         fontScale: Float,
         comicMode: Boolean,
-        isVerticalSource: Boolean,
-        padding: Float
+        isVerticalSource: Boolean
     ): FitResult {
-        // For vertical manga speech bubbles, horizontal Portuguese text reads much better in a wider pill
+        val padding = 6f
         val desiredWidth = when {
-            isVerticalSource -> max(original.width * 2.2f, min(viewportWidth * 0.42f, 260f))
-            comicMode -> max(original.width * 1.12f, min(viewportWidth * 0.6f, max(original.width, 110f)))
-            else -> max(original.width, 64f)
+            isVerticalSource -> max(original.width * 2.2f, min(viewportWidth * 0.44f, 340f))
+            comicMode -> max(original.width * 1.12f, min(viewportWidth * 0.65f, max(original.width, 130f)))
+            else -> max(original.width, 72f)
         }.coerceAtMost(viewportWidth - 16f)
 
-        val desiredHeight = max(original.height, 26f)
+        val desiredHeight = max(original.height, 28f)
         val cx = original.centerX
         val cy = original.centerY
 
@@ -168,10 +229,9 @@ object OverlayLayoutEngine {
             viewportHeight
         )
 
-        val minFont = (10f * fontScale).coerceAtLeast(8.5f)
-        val maxFont = ((original.height * 0.68f).coerceIn(13f, 28f) * fontScale).coerceAtLeast(minFont)
+        val minFont = (11f * fontScale).coerceAtLeast(9f)
+        val maxFont = ((original.height * 0.48f).coerceIn(14f, 44f) * fontScale).coerceAtLeast(minFont)
 
-        // Binary-like search from largest readable font down to minimum font
         var bestFont = minFont
         var bestLines = wrapText(text, (baseBox.width - padding * 2f).coerceAtLeast(24f), minFont)
 
@@ -180,17 +240,16 @@ object OverlayLayoutEngine {
             val innerW = (baseBox.width - padding * 2f).coerceAtLeast(24f)
             val lines = wrapText(text, innerW, candidate)
             val neededH = lines.size * candidate * LINE_HEIGHT_FACTOR + padding * 2f
-            if (neededH <= baseBox.height * (if (comicMode) 1.18f else 1.08f)) {
+            if (neededH <= baseBox.height * (if (comicMode) 1.16f else 1.06f)) {
                 bestFont = candidate
                 bestLines = lines
                 break
             }
             bestFont = candidate
             bestLines = lines
-            candidate -= 1.25f
+            candidate -= 1.5f
         }
 
-        // Expand box vertically just enough to contain wrapped text comfortably (no clipping!)
         val finalH = max(
             baseBox.height,
             bestLines.size * bestFont * LINE_HEIGHT_FACTOR + padding * 2f
@@ -215,10 +274,14 @@ object OverlayLayoutEngine {
     }
 
     private fun shrinkSlightly(item: PlacedTranslation, box: BoxRect): PlacedTranslation {
-        val nextFont = (item.fontSizePx * 0.9f).coerceAtLeast(8.5f)
+        val nextFont = (item.fontSizePx * 0.9f).coerceAtLeast(9.5f)
         val pad = 4f
-        val lines = wrapText(item.translatedText, (box.width - pad * 2f).coerceAtLeast(20f), nextFont)
-        val maxH = max(22f, lines.size * nextFont * LINE_HEIGHT_FACTOR + pad * 2f)
+        val lines = if (item.singleLine) {
+            listOf(item.translatedText)
+        } else {
+            wrapText(item.translatedText, (box.width - pad * 2f).coerceAtLeast(20f), nextFont)
+        }
+        val maxH = if (item.singleLine) box.height else max(24f, lines.size * nextFont * LINE_HEIGHT_FACTOR + pad * 2f)
         val cy = box.centerY
         val newBox = BoxRect(box.left, cy - maxH / 2f, box.right, cy + maxH / 2f)
         return item.copy(
@@ -252,7 +315,6 @@ object OverlayLayoutEngine {
     }
 
     fun pickContrastTextColor(backgroundLuma: Float): Int {
-        // Light speech bubbles/news pages get crisp dark ink; dark game UIs get bright white text
         return if (backgroundLuma >= 0.56f) 0xFF12151C.toInt() else 0xFFFFFFFF.toInt()
     }
 

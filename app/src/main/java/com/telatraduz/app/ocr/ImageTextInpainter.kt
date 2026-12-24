@@ -100,7 +100,7 @@ object ImageTextInpainter {
             } else {
                 block.textColor
             }
-            val addShadow = !analysis.isUniform || textColor == Color.WHITE
+            val addShadow = !analysis.isUniform
             drawAutoFitText(
                 canvas = canvas,
                 text = block.translatedText,
@@ -108,7 +108,8 @@ object ImageTextInpainter {
                 textColor = textColor,
                 shadow = addShadow,
                 fontScale = fontScale,
-                isComicCenter = true
+                leftAligned = block.leftAligned,
+                singleLine = block.singleLine
             )
         }
 
@@ -237,24 +238,41 @@ object ImageTextInpainter {
         textColor: Int,
         shadow: Boolean,
         fontScale: Float,
-        isComicCenter: Boolean
+        leftAligned: Boolean,
+        singleLine: Boolean
     ) {
-        val padX = max(4f, rect.width() * 0.05f)
-        val padY = max(3f, rect.height() * 0.05f)
+        val padX = max(5f, rect.height() * 0.14f)
+        val padY = max(2f, rect.height() * 0.06f)
         val availW = (rect.width() - padX * 2f).roundToInt().coerceAtLeast(16)
         val availH = (rect.height() - padY * 2f).coerceAtLeast(14f)
 
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = textColor
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", if (leftAligned) Typeface.NORMAL else Typeface.BOLD)
             if (shadow) {
                 setShadowLayer(
-                    3.5f,
+                    3.0f,
                     0f,
-                    1.5f,
+                    1.2f,
                     if (textColor == Color.WHITE) 0xAA000000.toInt() else 0x55FFFFFF
                 )
             }
+        }
+
+        if (singleLine) {
+            var size = (rect.height() * 0.72f * fontScale).coerceIn(12f, 58f)
+            paint.textSize = size
+            val measured = paint.measureText(text)
+            if (measured > availW && measured > 0f) {
+                size = (size * (availW / measured)).coerceAtLeast(10f)
+                paint.textSize = size
+            }
+            paint.textAlign = if (leftAligned) Paint.Align.LEFT else Paint.Align.CENTER
+            val x = if (leftAligned) rect.left + padX else rect.centerX()
+            val fm = paint.fontMetrics
+            val baselineY = rect.centerY() - (fm.ascent + fm.descent) * 0.5f
+            canvas.drawText(text, x, baselineY, paint)
+            return
         }
 
         val minPx = (10f * fontScale).coerceAtLeast(9f)
@@ -266,7 +284,7 @@ object ImageTextInpainter {
         var bestLayout: StaticLayout? = null
         var bestSize = minPx
 
-        val align = if (isComicCenter) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL
+        val align = if (leftAligned) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_CENTER
 
         repeat(8) {
             val mid = (lo + hi) * 0.5f

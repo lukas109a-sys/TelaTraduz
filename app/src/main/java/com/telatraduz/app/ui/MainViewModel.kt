@@ -257,10 +257,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             try {
+                val isComic = cfg.activeMode == TranslationMode.COMIC
                 val raw = app.ocrEngine.detectBlocks(
                     originalBitmap = bitmap,
                     script = cfg.ocrScript,
-                    upscaleSmallText = cfg.smallTextUpscale
+                    upscaleSmallText = cfg.smallTextUpscale,
+                    lineByLine = !isComic
                 )
                 if (raw.isEmpty()) {
                     _imageState.value = _imageState.value.copy(
@@ -269,7 +271,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     return@launch
                 }
-                val merged = TextBlockMerger.mergeBlocks(raw, comicMode = cfg.comicAntiOverlap)
+                val merged = if (isComic) {
+                    TextBlockMerger.mergeBlocks(raw, comicMode = true)
+                } else {
+                    raw
+                }
                 val sources = merged.map { it.text }
                 val effectiveSource = SupportedLanguages.resolveSourceLanguage(
                     configuredSource = cfg.sourceLang,
@@ -291,7 +297,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     viewportWidth = bitmap.width.toFloat(),
                     viewportHeight = bitmap.height.toFloat(),
                     fontScale = cfg.fontScale,
-                    comicMode = true,
+                    comicMode = isComic,
                     antiOverlap = cfg.comicAntiOverlap,
                     overlayAlpha = if (cfg.eraseOriginalText) 1.0f else cfg.overlayOpacity
                 )

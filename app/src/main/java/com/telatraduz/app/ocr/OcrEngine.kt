@@ -17,6 +17,9 @@ import java.io.Closeable
 /**
  * Multi-script on-device OCR engine supporting Latin, Japanese (Manga/RPG),
  * Chinese (Manhua), and Korean (Manhwa) via ML Kit Text Recognition v2.
+ *
+ * Uses line-level extraction by default for UI/apps/lists/games so checklists,
+ * buttons, and prices stay individually positioned instead of merging into one blob.
  */
 class OcrEngine : Closeable {
     private val recognizers = mutableMapOf<OcrScript, TextRecognizer>()
@@ -36,7 +39,8 @@ class OcrEngine : Closeable {
         originalBitmap: Bitmap,
         script: OcrScript,
         upscaleSmallText: Boolean,
-        cropRect: BoxRect? = null
+        cropRect: BoxRect? = null,
+        lineByLine: Boolean = true
     ): List<DetectedBlock> {
         val workingBitmap: Bitmap
         val offsetX: Float
@@ -70,47 +74,86 @@ class OcrEngine : Closeable {
             val blocks = mutableListOf<DetectedBlock>()
 
             for (block in visionText.textBlocks) {
-                val cleanText = block.text
-                    .lines()
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                    .joinToString(if (script == OcrScript.JAPANESE || script == OcrScript.CHINESE) "" else " ")
-                    .trim()
-
-                if (cleanText.isEmpty() || cleanText.length < 2 && cleanText.none { it.isLetterOrDigit() }) {
-                    continue
-                }
-
-                val rect = block.boundingBox ?: continue
-                val origBox = BoxRect(
-                    left = (rect.left / scale) + offsetX,
-                    top = (rect.top / scale) + offsetY,
-                    right = (rect.right / scale) + offsetX,
-                    bottom = (rect.bottom / scale) + offsetY
-                )
-
-                val isVertical = origBox.height > origBox.width * 1.45f &&
-                    (script == OcrScript.JAPANESE || script == OcrScript.CHINESE)
-
-                val (bgColor, luma) = ImagePreprocessor.sampleBackground(originalBitmap, origBox)
-
-                blocks.add(
-                    DetectedBlock(
-                        id = nextId++,
-                        text = cleanText,
-                        box = origBox,
-                        isVertical = isVertical,
-                        backgroundColor = bgColor,
-                        sampleLuma = luma,
-                        lineCount = block.lines.size.coerceAtLeast(1)
+                if (lineByLine) {
+                    for (line in block.lines) {
+                        val cleaned = sanitizeLine(line.text)
+                        if (!isUsefulText(cleaned)) continue
+                        val rect = line.boundingBox ?: continue
+                        val origBox = BoxRect(
+                            left = (rect.left / scale) + offsetX,
+                            top = (rect.top / scale) + offsetY,
+                            right = (rect.right / scale) + offsetX,
+                            bottom = (rect.bottom / scale) + offsetY
+                        )
+                        val isVertical = origBox.height > origBox.width * 1.45f &&
+                            (script == OcrScript.JAPANESE || script == OcrScript.CHINESE)
+                        val (bgColor, luma) = ImagePreprocessor.sampleBackground(originalBitmap, origBox)
+                        blocks.add(
+                            DetectedBlock(
+                                id = nextId++,
+                                text = cleaned,
+                                box = origBox,
+                                isVertical = isVertical,
+                                backgroundColor = bgColor,
+                                sampleLuma = luma,
+                                lineCount = 1
+                            )
+                        )
+                    }
+                } else {
+                    val cleanText = block.lines
+                        .map { sanitizeLine(it.text) }
+                        .filter { it.isNotEmpty() }
+                        .joinToString(if (script == OcrScript.JAPANESE || script == OcrScript.CHINESE) "" else " ")
+                        .trim()
+                    if (!isUsefulText(cleanText)) continue
+                    val rect = block.boundingBox ?: continue
+                    val origBox = BoxRect(
+                        left = (rect.left / scale) + offsetX,
+                        top = (rect.top / scale) + offsetY,
+                        right = (rect.right / scale) + offsetX,
+                        bottom = (rect.bottom / scale) + offsetY
                     )
-                )
+                    val isVertical = origBox.height > origBox.width * 1.45f &&
+                        (script == OcrScript.JAPANESE || script == OcrScript.CHINESE)
+                    val (bgColor, luma) = ImagePreprocessor.sampleBackground(originalBitmap, origBox)
+                    blocks.add(
+                        DetectedBlock(
+                            id = nextId++,
+                            text = cleanText,
+                            box = origBox,
+                            isVertical = isVertical,
+                            backgroundColor = bgColor,
+                            sampleLuma = luma,
+                            lineCount = block.lines.size.coerceAtLeast(1)
+                        )
+                    )
+                }
             }
             blocks
         } finally {
             if (createdScaled && !prepared.isRecycled) prepared.recycle()
             if (createdCrop && !workingBitmap.isRecycled) workingBitmap.recycle()
         }
+    }
+
+    private fun sanitizeLine(raw: String): String {
+        return raw.trim()
+            // Normalize spaced ellipsis OCR artifacts like "audi . ." -> "audi..."
+            .replace(Regex("\\s*\\.\\s*\\.\\s*\\.?"), "...")
+            .replace(Regex("\\s+"), " ")
+            // Drop single stray radio/checkbox glyph misinterpreted as "O " or "0 " only when followed by space + capitalized word?
+            .trim()
+    }
+
+    private fun isUsefulText(text: String): Boolean {
+        if (text.isEmpty()) return false
+        val alnumCount = text.count { it.isLetterOrDigit() }
+        if (alnumCount == 0) return false
+        // Skip single lone symbol / nav icon artifacts like "O", "X" only if tiny punctuation/lone non-word
+        if (text.length == 1 && !text[0].isLetterOrDigit()) return false
+        // Skip pure clock/battery status noise? Keep numbers like prices ($15.44) and ratios (3/6)
+        return true
     }
 
     override fun close() {

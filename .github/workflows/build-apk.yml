@@ -50,20 +50,20 @@ jobs:
             TelaTraduz-arm64.apk
             TelaTraduz-armv7.apk
 
-      - name: Create or Update GitHub Release v1.1.0
+      - name: Create or Update GitHub Release v1.2.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: TelaTraduz v1.1.0
+          tag_name: v1.2.0
+          name: TelaTraduz v1.2.0
           make_latest: "true"
           body: |
-            Nova versão **v1.1.0**: agora o **TelaTraduz apaga o texto em outra língua e escreve em português direto na própria imagem!**
+            Versão **v1.2.0** — correção visual completa baseada nos prints reais de comparação!
 
-            ### Novidades da v1.1.0
-            - **Inpainting real (apagar texto original)**: remove letras estrangeiras da própria imagem usando cor mediana (balões de mangá, HQs, cards) ou interpolação suave de gradiente (fotos, céus, jogos).
-            - **Reescrita automática em português** com `StaticLayout` e ajuste de fonte sem cortes nem sobreposição.
-            - **Salvar na Galeria** (`Pictures/TelaTraduz/`) e **Compartilhar PNG editado** direto pela aba *Imagem & Câmera* ou pelo botão *Salvar* na barra flutuante!
-            - Alternância instantânea **Original / Editada** e **Apagar / Balão**.
+            ### O que foi corrigido na v1.2.0
+            - **Sem mais juntar listas em um blocão:** no modo *Tela Inteira*, o OCR agora lê **linha por linha**, mantendo cada item, botão e campo (`Steer or ask`) no seu lugar exato — e sem apagar os ícones/checkboxes à esquerda!
+            - **Fim do deslocamento vertical e da barra de navegação duplicada:** o overlay agora desenha apenas os retângulos exatos alinhados 1:1 com a tela real (`getLocationOnScreen` + suporte a recorte/cutout), sem esticar o print inteiro.
+            - **Tipografia igual ou mais limpa que o original:** fonte sans-serif nítida alinhada à esquerda em listas/apps, **ajuste automático em 1 linha** (`measureText`) para nunca invadir a linha de baixo, borda fina discreta e barra flutuante posicionada acima dos botões `≡ ○ ◁`.
+            - **Tradução muito mais natural:** traduzindo cada linha separadamente em vez de um parágrafo colado.
 
             ### Qual arquivo baixar?
             - **TelaTraduz-arm64.apk** — Celulares Android modernos (`arm64-v8a`)

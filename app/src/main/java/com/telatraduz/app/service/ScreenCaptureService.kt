@@ -439,11 +439,13 @@ class ScreenCaptureService : Service() {
 
                 val startMs = SystemClock.elapsedRealtime()
                 val settings = app.preferences.current()
+                val comicMode = settings.activeMode == TranslationMode.COMIC
                 val rawBlocks = app.ocrEngine.detectBlocks(
                     originalBitmap = capturedBitmap,
                     script = settings.ocrScript,
                     upscaleSmallText = settings.smallTextUpscale,
-                    cropRect = cropRect
+                    cropRect = cropRect,
+                    lineByLine = !comicMode
                 )
 
                 if (rawBlocks.isEmpty()) {
@@ -455,9 +457,13 @@ class ScreenCaptureService : Service() {
                     return@launch
                 }
 
-                val comicMode = settings.activeMode == TranslationMode.COMIC || settings.comicAntiOverlap
-                val mergedBlocks = TextBlockMerger.mergeBlocks(rawBlocks, comicMode = comicMode)
-                val sourceTexts = mergedBlocks.map { it.text }
+                // Only merge nearby lines inside speech bubbles in explicit Comic/Manga mode!
+                val processedBlocks = if (comicMode) {
+                    TextBlockMerger.mergeBlocks(rawBlocks, comicMode = true)
+                } else {
+                    rawBlocks
+                }
+                val sourceTexts = processedBlocks.map { it.text }
 
                 val detectedSample = if (!settings.lockSourceLanguage && settings.autoDetectWhenUnlocked) {
                     app.translationRepository.detectLanguageOrNull(sourceTexts.joinToString(" "))
@@ -479,17 +485,18 @@ class ScreenCaptureService : Service() {
                 )
 
                 val placed = OverlayLayoutEngine.layout(
-                    blocks = mergedBlocks,
+                    blocks = processedBlocks,
                     translatedTexts = translatedTexts,
-                    viewportWidth = screenW.toFloat(),
-                    viewportHeight = screenH.toFloat(),
+                    viewportWidth = capturedBitmap.width.toFloat(),
+                    viewportHeight = capturedBitmap.height.toFloat(),
                     fontScale = settings.fontScale,
                     comicMode = comicMode,
                     antiOverlap = settings.comicAntiOverlap,
                     overlayAlpha = if (settings.eraseOriginalText) 1.0f else settings.overlayOpacity
                 )
 
-                val replacedBmp = if (settings.eraseOriginalText) {
+                // Render full PNG copy strictly for the "Salvar" gallery action
+                val savedSnapshot = if (settings.eraseOriginalText) {
                     ImageTextInpainter.renderReplacedImage(
                         original = capturedBitmap,
                         placedBlocks = placed,
@@ -501,8 +508,8 @@ class ScreenCaptureService : Service() {
                 val elapsedMs = SystemClock.elapsedRealtime() - startMs
                 val srcInfo = SupportedLanguages.byCode(effectiveSource)
                 val tgtInfo = SupportedLanguages.byCode(settings.targetLang)
-                val lockBadge = if (settings.lockSourceLanguage) "🔒 " else ""
-                val summary = "$lockBadge${srcInfo.code.uppercase()}→${tgtInfo.code.uppercase()} • ${placed.size} bl. • ${elapsedMs}ms"
+                val lockBadge = if (settings.lockSourceLanguage) "🔒" else ""
+                val summary = "$lockBadge${srcInfo.code.uppercase()}→${tgtInfo.code.uppercase()} • ${placed.size} linhas • ${elapsedMs}ms"
 
                 // Record concise history item
                 app.historyStore.add(
@@ -511,10 +518,10 @@ class ScreenCaptureService : Service() {
                     sourceLang = effectiveSource,
                     targetLang = settings.targetLang,
                     engine = settings.engine.labelPt,
-                    origin = if (settings.activeMode == TranslationMode.COMIC) "comic" else "screen"
+                    origin = if (comicMode) "comic" else "screen"
                 )
 
-                showTranslationOverlay(placed, summary, cropRect, replacedBmp)
+                showTranslationOverlay(placed, summary, cropRect, savedSnapshot)
             } catch (e: Exception) {
                 bubbleView?.visibility = View.VISIBLE
                 Toast.makeText(
@@ -557,15 +564,25 @@ class ScreenCaptureService : Service() {
         }
     }
 
+    private fun getNavBarHeightPx(): Int {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val insets = windowManager.currentWindowMetrics.windowInsets
+                .getInsetsIgnoringVisibility(android.view.WindowInsets.Type.navigationBars())
+            return insets.bottom
+        }
+        val resId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        return if (resId > 0) resources.getDimensionPixelSize(resId) else dpToPx(48)
+    }
+
     private fun showTranslationOverlay(
         placed: List<com.telatraduz.app.data.PlacedTranslation>,
         summary: String,
         lastCrop: BoxRect?,
-        replacedBitmap: Bitmap? = null
+        savedSnapshot: Bitmap? = null
     ) {
         removeOverlay()
-        activeOverlayBitmap = replacedBitmap
-        val saveAction: (() -> Unit)? = replacedBitmap?.let { bmp ->
+        activeOverlayBitmap = savedSnapshot
+        val saveAction: (() -> Unit)? = savedSnapshot?.let { bmp ->
             {
                 scope.launch {
                     val res = ImageTextInpainter.saveToGallery(this@ScreenCaptureService, bmp)
@@ -581,7 +598,7 @@ class ScreenCaptureService : Service() {
             context = this,
             items = placed,
             summaryText = summary,
-            replacedBitmap = replacedBitmap,
+            navBarBottomPx = getNavBarHeightPx(),
             onSaveImage = saveAction,
             onDismiss = { removeOverlay() },
             onReTranslate = {
@@ -593,9 +610,15 @@ class ScreenCaptureService : Service() {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
-        )
+        ).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         overlayView = ov
         runCatching { windowManager.addView(ov, params) }
     }

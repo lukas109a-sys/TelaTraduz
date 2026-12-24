@@ -85,4 +85,43 @@ class OverlayLayoutEngineTest {
         assertTrue(placed.first().displayBox.width > verticalManga.box.width * 1.5f)
         assertTrue(placed.first().displayBox.right <= 420f)
     }
+
+    @Test
+    fun `ui checklist rows stay individual left-aligned single lines without overlapping`() {
+        val rows = listOf(
+            DetectedBlock(1, "Add horror diorama style", BoxRect(160f, 100f, 920f, 152f), sampleLuma = 0.08f, lineCount = 1),
+            DetectedBlock(2, "Build horror props and A/B", BoxRect(160f, 200f, 900f, 252f), sampleLuma = 0.08f, lineCount = 1),
+            DetectedBlock(3, "Create Midnight Box JSON", BoxRect(160f, 300f, 880f, 352f), sampleLuma = 0.08f, lineCount = 1),
+            DetectedBlock(4, "Run draft visual QA", BoxRect(160f, 400f, 760f, 452f), sampleLuma = 0.08f, lineCount = 1)
+        )
+        val pt = listOf(
+            "Adicione estilo diorama de horror",
+            "Construa adereços de horror e A/B",
+            "Criar JSON da Midnight Box",
+            "Execute rascunho de QA visual e corrija problemas"
+        )
+
+        val placed = OverlayLayoutEngine.layout(
+            blocks = rows,
+            translatedTexts = pt,
+            viewportWidth = 1080f,
+            viewportHeight = 2400f,
+            comicMode = false,
+            antiOverlap = true
+        )
+
+        assertEquals(4, placed.size)
+        placed.forEachIndexed { idx, item ->
+            assertTrue("Row $idx must be left-aligned", item.leftAligned)
+            assertTrue("Row $idx must stay single-line", item.singleLine)
+            assertEquals(1, item.lines.size)
+            assertTrue("Row $idx must not cover left checkbox icon", item.displayBox.left >= 140f)
+            if (idx > 0) {
+                assertFalse(
+                    "Row $idx overlaps previous row",
+                    item.displayBox.intersects(placed[idx - 1].displayBox)
+                )
+            }
+        }
+    }
 }

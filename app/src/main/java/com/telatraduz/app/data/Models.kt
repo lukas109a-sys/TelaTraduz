@@ -89,7 +89,9 @@ data class PlacedTranslation(
     val lines: List<String>,
     val backgroundColor: Int,
     val textColor: Int,
-    val isVerticalSource: Boolean = false
+    val isVerticalSource: Boolean = false,
+    val leftAligned: Boolean = false,
+    val singleLine: Boolean = false
 )
 
 data class TranslationResult(

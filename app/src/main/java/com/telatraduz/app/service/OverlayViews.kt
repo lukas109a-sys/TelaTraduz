@@ -295,7 +295,7 @@ class TranslationOverlayView(
     context: Context,
     private val items: List<PlacedTranslation>,
     private val summaryText: String,
-    private val replacedBitmap: Bitmap? = null,
+    private val navBarBottomPx: Int = 0,
     private val onSaveImage: (() -> Unit)? = null,
     private val onDismiss: () -> Unit,
     private val onReTranslate: () -> Unit
@@ -303,98 +303,111 @@ class TranslationOverlayView(
 
     private var showOriginalAll = false
     private val flippedIds = mutableSetOf<Int>()
+    private val winLoc = IntArray(2)
 
     private val canvasView = object : View(context) {
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2f
+            strokeWidth = 1.5f
         }
-        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        private val uiTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        private val comicTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
         }
 
         override fun onDraw(canvas: Canvas) {
-            val useReplacedBitmap = replacedBitmap != null && !replacedBitmap.isRecycled && !showOriginalAll && flippedIds.isEmpty()
-            if (useReplacedBitmap && replacedBitmap != null) {
-                canvas.drawBitmap(
-                    replacedBitmap,
-                    null,
-                    RectF(0f, 0f, width.toFloat(), height.toFloat()),
-                    bitmapPaint
-                )
-                return
-            }
+            // Account for exact window offset (status bar / cutout) so patches align 1:1 with screen pixels
+            getLocationOnScreen(winLoc)
+            val offX = winLoc[0].toFloat()
+            val offY = winLoc[1].toFloat()
 
             for (item in items) {
                 val rect = RectF(
-                    item.displayBox.left,
-                    item.displayBox.top,
-                    item.displayBox.right,
-                    item.displayBox.bottom
+                    item.displayBox.left - offX,
+                    item.displayBox.top - offY,
+                    item.displayBox.right - offX,
+                    item.displayBox.bottom - offY
                 )
-                val radius = min(rect.height() * 0.28f, 22f)
                 val isOriginal = showOriginalAll xor flippedIds.contains(item.id)
+                val padX = max(6f, rect.height() * 0.14f)
+                val maxTextW = (rect.width() - padX * 2f).coerceAtLeast(24f)
 
-                bgPaint.color = if (isOriginal) 0xE61F2937.toInt() else item.backgroundColor
+                val radius = if (item.singleLine) min(rect.height() * 0.22f, 12f) else min(rect.height() * 0.26f, 20f)
+
+                // Always cover original glyphs cleanly when showing translation
+                val isLightBg = Color.luminance(item.backgroundColor) > 0.55f
+                bgPaint.color = if (isOriginal) 0xF01C2029.toInt() else item.backgroundColor
                 canvas.drawRoundRect(rect, radius, radius, bgPaint)
 
-                // Subtle contrast rim so bubbles look crisp on cluttered game HUDs
-                val isLight = Color.luminance(item.backgroundColor) > 0.55f
+                // Subtle hairline rim matching native translated text boxes (clean, never chunky)
                 strokePaint.color = when {
-                    isOriginal -> 0xFFFFB020.toInt()
-                    isLight -> 0x33000000
-                    else -> 0x38FFFFFF
+                    isOriginal -> 0xCCFFB020.toInt()
+                    isLightBg -> 0x26000000
+                    else -> 0x33FFFFFF
                 }
                 canvas.drawRoundRect(rect, radius, radius, strokePaint)
 
-                textPaint.color = if (isOriginal) 0xFFFFE5B4.toInt() else item.textColor
-                textPaint.textSize = item.fontSizePx
-                textPaint.textAlign = Paint.Align.CENTER
+                val paint = if (item.leftAligned) uiTextPaint else comicTextPaint
+                paint.color = if (isOriginal) 0xFFFFE5B4.toInt() else item.textColor
 
-                val lines = if (isOriginal) {
-                    listOf(item.originalText.take(80))
-                } else {
-                    item.lines
-                }
-                val lineHeight = item.fontSizePx * 1.22f
-                val totalTextH = lines.size * lineHeight
-                var y = rect.centerY() - totalTextH / 2f + item.fontSizePx * 0.88f
-                val maxTextW = (rect.width() - 12f).coerceAtLeast(24f)
-
-                for (line in lines) {
-                    var drawLine = line
-                    if (textPaint.measureText(drawLine) > maxTextW) {
-                        textPaint.textSize = (item.fontSizePx * (maxTextW / textPaint.measureText(drawLine)))
-                            .coerceAtLeast(10f)
-                    } else {
-                        textPaint.textSize = item.fontSizePx
+                if (item.singleLine) {
+                    val drawText = if (isOriginal) item.originalText else item.translatedText
+                    // Real pixel measurement auto-fit so Portuguese stays strictly on 1 crisp line!
+                    var size = item.fontSizePx
+                    paint.textSize = size
+                    val measured = paint.measureText(drawText)
+                    if (measured > maxTextW && measured > 0f) {
+                        size = (size * (maxTextW / measured)).coerceAtLeast(12f)
+                        paint.textSize = size
                     }
-                    canvas.drawText(drawLine, rect.centerX(), y, textPaint)
-                    y += lineHeight
+                    paint.textAlign = if (item.leftAligned) Paint.Align.LEFT else Paint.Align.CENTER
+                    val x = if (item.leftAligned) rect.left + padX else rect.centerX()
+                    val fm = paint.fontMetrics
+                    val baselineY = rect.centerY() - (fm.ascent + fm.descent) * 0.5f
+                    canvas.drawText(drawText, x, baselineY, paint)
+                } else {
+                    paint.textAlign = if (item.leftAligned) Paint.Align.LEFT else Paint.Align.CENTER
+                    val lines = if (isOriginal) listOf(item.originalText.take(100)) else item.lines
+                    var size = item.fontSizePx
+                    paint.textSize = size
+                    val longest = lines.maxOfOrNull { paint.measureText(it) } ?: 0f
+                    if (longest > maxTextW && longest > 0f) {
+                        size = (size * (maxTextW / longest)).coerceAtLeast(11f)
+                        paint.textSize = size
+                    }
+                    val lineHeight = size * 1.22f
+                    val totalH = lines.size * lineHeight
+                    val fm = paint.fontMetrics
+                    var baselineY = rect.centerY() - totalH * 0.5f - fm.ascent
+                    val x = if (item.leftAligned) rect.left + padX else rect.centerX()
+                    for (line in lines) {
+                        canvas.drawText(line, x, baselineY, paint)
+                        baselineY += lineHeight
+                    }
                 }
             }
         }
 
-        private var downX = 0f
-        private var downY = 0f
         private var downTime = 0L
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(event: MotionEvent): Boolean {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    downX = event.x
-                    downY = event.y
                     downTime = System.currentTimeMillis()
                     return true
                 }
                 MotionEvent.ACTION_UP -> {
+                    getLocationOnScreen(winLoc)
+                    val screenX = event.x + winLoc[0]
+                    val screenY = event.y + winLoc[1]
                     val elapsed = System.currentTimeMillis() - downTime
                     val hit = items.firstOrNull {
-                        event.x in it.displayBox.left..it.displayBox.right &&
-                            event.y in it.displayBox.top..it.displayBox.bottom
+                        screenX in it.displayBox.left..it.displayBox.right &&
+                            screenY in it.displayBox.top..it.displayBox.bottom
                     }
                     if (hit != null) {
                         if (elapsed >= 450L) {
@@ -406,7 +419,6 @@ class TranslationOverlayView(
                         }
                         return true
                     }
-                    // Tap on empty background dismisses overlay cleanly
                     onDismiss()
                     return true
                 }
@@ -425,8 +437,7 @@ class TranslationOverlayView(
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackgroundColor(0xE8111520.toInt())
+            setPadding(dp(12), dp(7), dp(10), dp(7))
         }
 
         fun pill(label: String, accent: Boolean = false, onClick: () -> Unit): TextView {
@@ -435,7 +446,7 @@ class TranslationOverlayView(
                 textSize = 11.5f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(if (accent) 0xFF111520.toInt() else Color.WHITE)
-                setPadding(dp(10), dp(7), dp(10), dp(7))
+                setPadding(dp(10), dp(6), dp(10), dp(6))
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = dp(18).toFloat()
                     setColor(if (accent) 0xFFFF7A45.toInt() else 0x26FFFFFF)
@@ -443,14 +454,15 @@ class TranslationOverlayView(
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(6) }
+                ).apply { marginEnd = dp(5) }
                 setOnClickListener { onClick() }
             }
         }
 
         val info = TextView(context).apply {
             text = summaryText
-            textSize = 11f
+            textSize = 10.5f
+            maxLines = 1
             setTextColor(0xCCFFFFFF.toInt())
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -465,20 +477,21 @@ class TranslationOverlayView(
             bar.addView(pill("Salvar") { onSaveImage() })
         }
         bar.addView(pill("Copiar") {
-            val allText = items.joinToString("\n\n") { it.translatedText }
+            val allText = items.joinToString("\n") { it.translatedText }
             copyText(allText)
             Toast.makeText(context, "Tradução completa copiada!", Toast.LENGTH_SHORT).show()
         })
         bar.addView(pill("↻") { onReTranslate() })
         bar.addView(pill("✕", accent = true) { onDismiss() })
 
+        val bottomMargin = navBarBottomPx + dp(12)
         return bar.apply {
             layoutParams = LayoutParams(
                 LayoutParams.MATCH_PARENT,
                 LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM
             ).apply {
-                setMargins(dp(10), 0, dp(10), dp(18))
+                setMargins(dp(10), 0, dp(10), bottomMargin)
             }
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = dp(24).toFloat()
