@@ -23,6 +23,7 @@ class AppPreferences(private val context: Context) {
         val OCR_SCRIPT = stringPreferencesKey("ocr_script")
         val ACTIVE_MODE = stringPreferencesKey("active_mode")
         val COMIC_ANTI_OVERLAP = booleanPreferencesKey("comic_anti_overlap")
+        val ERASE_ORIGINAL = booleanPreferencesKey("erase_original_text")
         val SMALL_TEXT_UPSCALE = booleanPreferencesKey("small_text_upscale")
         val OVERLAY_OPACITY = floatPreferencesKey("overlay_opacity")
         val FONT_SCALE = floatPreferencesKey("font_scale")
@@ -50,6 +51,7 @@ class AppPreferences(private val context: Context) {
                 TranslationMode.valueOf(p[Keys.ACTIVE_MODE] ?: TranslationMode.FULL_SCREEN.name)
             }.getOrDefault(TranslationMode.FULL_SCREEN),
             comicAntiOverlap = p[Keys.COMIC_ANTI_OVERLAP] ?: true,
+            eraseOriginalText = p[Keys.ERASE_ORIGINAL] ?: true,
             smallTextUpscale = p[Keys.SMALL_TEXT_UPSCALE] ?: true,
             overlayOpacity = p[Keys.OVERLAY_OPACITY] ?: 0.92f,
             fontScale = p[Keys.FONT_SCALE] ?: 1.0f,
@@ -81,6 +83,7 @@ class AppPreferences(private val context: Context) {
                     TranslationMode.valueOf(p[Keys.ACTIVE_MODE] ?: TranslationMode.FULL_SCREEN.name)
                 }.getOrDefault(TranslationMode.FULL_SCREEN),
                 comicAntiOverlap = p[Keys.COMIC_ANTI_OVERLAP] ?: true,
+                eraseOriginalText = p[Keys.ERASE_ORIGINAL] ?: true,
                 smallTextUpscale = p[Keys.SMALL_TEXT_UPSCALE] ?: true,
                 overlayOpacity = p[Keys.OVERLAY_OPACITY] ?: 0.92f,
                 fontScale = p[Keys.FONT_SCALE] ?: 1.0f,
@@ -100,6 +103,7 @@ class AppPreferences(private val context: Context) {
             p[Keys.OCR_SCRIPT] = next.ocrScript.name
             p[Keys.ACTIVE_MODE] = next.activeMode.name
             p[Keys.COMIC_ANTI_OVERLAP] = next.comicAntiOverlap
+            p[Keys.ERASE_ORIGINAL] = next.eraseOriginalText
             p[Keys.SMALL_TEXT_UPSCALE] = next.smallTextUpscale
             p[Keys.OVERLAY_OPACITY] = next.overlayOpacity
             p[Keys.FONT_SCALE] = next.fontScale

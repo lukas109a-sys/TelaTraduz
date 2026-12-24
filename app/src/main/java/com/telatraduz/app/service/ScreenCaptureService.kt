@@ -39,6 +39,7 @@ import com.telatraduz.app.data.SupportedLanguages
 import com.telatraduz.app.data.TranslationMode
 import com.telatraduz.app.layout.OverlayLayoutEngine
 import com.telatraduz.app.layout.TextBlockMerger
+import com.telatraduz.app.ocr.ImageTextInpainter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -74,6 +75,7 @@ class ScreenCaptureService : Service() {
     private var bubbleView: FloatingBubbleView? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var overlayView: TranslationOverlayView? = null
+    private var activeOverlayBitmap: Bitmap? = null
     private var regionView: RegionSelectorView? = null
     private var quickMenuView: QuickMenuOverlayView? = null
 
@@ -484,8 +486,17 @@ class ScreenCaptureService : Service() {
                     fontScale = settings.fontScale,
                     comicMode = comicMode,
                     antiOverlap = settings.comicAntiOverlap,
-                    overlayAlpha = settings.overlayOpacity
+                    overlayAlpha = if (settings.eraseOriginalText) 1.0f else settings.overlayOpacity
                 )
+
+                val replacedBmp = if (settings.eraseOriginalText) {
+                    ImageTextInpainter.renderReplacedImage(
+                        original = capturedBitmap,
+                        placedBlocks = placed,
+                        fontScale = settings.fontScale,
+                        eraseOriginal = true
+                    )
+                } else null
 
                 val elapsedMs = SystemClock.elapsedRealtime() - startMs
                 val srcInfo = SupportedLanguages.byCode(effectiveSource)
@@ -503,7 +514,7 @@ class ScreenCaptureService : Service() {
                     origin = if (settings.activeMode == TranslationMode.COMIC) "comic" else "screen"
                 )
 
-                showTranslationOverlay(placed, summary, cropRect)
+                showTranslationOverlay(placed, summary, cropRect, replacedBmp)
             } catch (e: Exception) {
                 bubbleView?.visibility = View.VISIBLE
                 Toast.makeText(
@@ -549,13 +560,29 @@ class ScreenCaptureService : Service() {
     private fun showTranslationOverlay(
         placed: List<com.telatraduz.app.data.PlacedTranslation>,
         summary: String,
-        lastCrop: BoxRect?
+        lastCrop: BoxRect?,
+        replacedBitmap: Bitmap? = null
     ) {
         removeOverlay()
+        activeOverlayBitmap = replacedBitmap
+        val saveAction: (() -> Unit)? = replacedBitmap?.let { bmp ->
+            {
+                scope.launch {
+                    val res = ImageTextInpainter.saveToGallery(this@ScreenCaptureService, bmp)
+                    Toast.makeText(
+                        this@ScreenCaptureService,
+                        if (res.isSuccess) "Salvo em ${res.getOrNull()}!" else "Erro ao salvar imagem.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
         val ov = TranslationOverlayView(
             context = this,
             items = placed,
             summaryText = summary,
+            replacedBitmap = replacedBitmap,
+            onSaveImage = saveAction,
             onDismiss = { removeOverlay() },
             onReTranslate = {
                 removeOverlay()
@@ -576,6 +603,8 @@ class ScreenCaptureService : Service() {
     private fun removeOverlay() {
         overlayView?.let { runCatching { windowManager.removeView(it) } }
         overlayView = null
+        activeOverlayBitmap?.let { if (!it.isRecycled) it.recycle() }
+        activeOverlayBitmap = null
     }
 
     private fun removeRegionSelector() {

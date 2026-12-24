@@ -50,23 +50,24 @@ jobs:
             TelaTraduz-arm64.apk
             TelaTraduz-armv7.apk
 
-      - name: Create or Update GitHub Release v1.0.0
+      - name: Create or Update GitHub Release v1.1.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: TelaTraduz v1.0.0
+          tag_name: v1.1.0
+          name: TelaTraduz v1.1.0
           make_latest: "true"
           body: |
-            Primeira versão pronta para baixar e instalar no Android!
+            Nova versão **v1.1.0**: agora o **TelaTraduz apaga o texto em outra língua e escreve em português direto na própria imagem!**
+
+            ### Novidades da v1.1.0
+            - **Inpainting real (apagar texto original)**: remove letras estrangeiras da própria imagem usando cor mediana (balões de mangá, HQs, cards) ou interpolação suave de gradiente (fotos, céus, jogos).
+            - **Reescrita automática em português** com `StaticLayout` e ajuste de fonte sem cortes nem sobreposição.
+            - **Salvar na Galeria** (`Pictures/TelaTraduz/`) e **Compartilhar PNG editado** direto pela aba *Imagem & Câmera* ou pelo botão *Salvar* na barra flutuante!
+            - Alternância instantânea **Original / Editada** e **Apagar / Balão**.
 
             ### Qual arquivo baixar?
-            - **TelaTraduz-arm64.apk** — Recomendado para celulares Android modernos (`arm64-v8a`, ~50 MB)
-            - **TelaTraduz-armv7.apk** — Celulares 32-bit mais antigos (`armeabi-v7a`, ~41 MB)
-
-            ### Como instalar
-            1. Baixe o `.apk` acima no celular.
-            2. Abra o arquivo (permita *Instalar apps desconhecidos* se solicitado).
-            3. Abra o **TelaTraduz**, conceda **Sobrepor a outros apps** e toque em **ATIVAR**.
+            - **TelaTraduz-arm64.apk** — Celulares Android modernos (`arm64-v8a`)
+            - **TelaTraduz-armv7.apk** — Celulares 32-bit mais antigos (`armeabi-v7a`)
           files: |
             TelaTraduz-arm64.apk
             TelaTraduz-armv7.apk

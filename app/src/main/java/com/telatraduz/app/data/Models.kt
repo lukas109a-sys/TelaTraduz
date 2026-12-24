@@ -123,6 +123,7 @@ data class AppSettings(
     val ocrScript: OcrScript = OcrScript.LATIN,
     val activeMode: TranslationMode = TranslationMode.FULL_SCREEN,
     val comicAntiOverlap: Boolean = true,
+    val eraseOriginalText: Boolean = true,
     val smallTextUpscale: Boolean = true,
     val overlayOpacity: Float = 0.90f,
     val fontScale: Float = 1.0f,

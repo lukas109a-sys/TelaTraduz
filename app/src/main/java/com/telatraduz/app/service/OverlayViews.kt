@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -294,6 +295,8 @@ class TranslationOverlayView(
     context: Context,
     private val items: List<PlacedTranslation>,
     private val summaryText: String,
+    private val replacedBitmap: Bitmap? = null,
+    private val onSaveImage: (() -> Unit)? = null,
     private val onDismiss: () -> Unit,
     private val onReTranslate: () -> Unit
 ) : FrameLayout(context) {
@@ -303,6 +306,7 @@ class TranslationOverlayView(
 
     private val canvasView = object : View(context) {
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2f
@@ -312,6 +316,17 @@ class TranslationOverlayView(
         }
 
         override fun onDraw(canvas: Canvas) {
+            val useReplacedBitmap = replacedBitmap != null && !replacedBitmap.isRecycled && !showOriginalAll && flippedIds.isEmpty()
+            if (useReplacedBitmap && replacedBitmap != null) {
+                canvas.drawBitmap(
+                    replacedBitmap,
+                    null,
+                    RectF(0f, 0f, width.toFloat(), height.toFloat()),
+                    bitmapPaint
+                )
+                return
+            }
+
             for (item in items) {
                 val rect = RectF(
                     item.displayBox.left,
@@ -417,10 +432,10 @@ class TranslationOverlayView(
         fun pill(label: String, accent: Boolean = false, onClick: () -> Unit): TextView {
             return TextView(context).apply {
                 text = label
-                textSize = 12.5f
+                textSize = 11.5f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(if (accent) 0xFF111520.toInt() else Color.WHITE)
-                setPadding(dp(12), dp(7), dp(12), dp(7))
+                setPadding(dp(10), dp(7), dp(10), dp(7))
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = dp(18).toFloat()
                     setColor(if (accent) 0xFFFF7A45.toInt() else 0x26FFFFFF)
@@ -428,31 +443,34 @@ class TranslationOverlayView(
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(8) }
+                ).apply { marginEnd = dp(6) }
                 setOnClickListener { onClick() }
             }
         }
 
         val info = TextView(context).apply {
             text = summaryText
-            textSize = 12f
+            textSize = 11f
             setTextColor(0xCCFFFFFF.toInt())
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         bar.addView(info)
 
-        bar.addView(pill("Original") {
+        bar.addView(pill("Orig.") {
             showOriginalAll = !showOriginalAll
             flippedIds.clear()
             canvasView.invalidate()
         })
+        if (onSaveImage != null) {
+            bar.addView(pill("Salvar") { onSaveImage() })
+        }
         bar.addView(pill("Copiar") {
             val allText = items.joinToString("\n\n") { it.translatedText }
             copyText(allText)
             Toast.makeText(context, "Tradução completa copiada!", Toast.LENGTH_SHORT).show()
         })
         bar.addView(pill("↻") { onReTranslate() })
-        bar.addView(pill("Fechar", accent = true) { onDismiss() })
+        bar.addView(pill("✕", accent = true) { onDismiss() })
 
         return bar.apply {
             layoutParams = LayoutParams(

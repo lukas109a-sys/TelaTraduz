@@ -14,6 +14,7 @@ import com.telatraduz.app.data.TranslationEngine
 import com.telatraduz.app.data.TranslationMode
 import com.telatraduz.app.layout.OverlayLayoutEngine
 import com.telatraduz.app.layout.TextBlockMerger
+import com.telatraduz.app.ocr.ImageTextInpainter
 import com.telatraduz.app.service.ChatAccessibilityService
 import com.telatraduz.app.service.ScreenCaptureService
 import com.telatraduz.app.translate.EngineComparisonItem
@@ -35,9 +36,11 @@ data class TextTranslatorUiState(
 
 data class ImageTranslatorUiState(
     val bitmap: Bitmap? = null,
+    val editedBitmap: Bitmap? = null,
     val placedBlocks: List<PlacedTranslation> = emptyList(),
     val isProcessing: Boolean = false,
     val showOriginal: Boolean = false,
+    val eraseOriginal: Boolean = true,
     val error: String? = null,
     val summary: String = ""
 )
@@ -197,13 +200,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _imageState.value = _imageState.value.copy(showOriginal = !_imageState.value.showOriginal)
     }
 
+    fun toggleEraseOriginal() {
+        val st = _imageState.value
+        val nextErase = !st.eraseOriginal
+        val bmp = st.bitmap
+        val blocks = st.placedBlocks
+        _imageState.value = st.copy(eraseOriginal = nextErase, isProcessing = bmp != null && blocks.isNotEmpty())
+        updateSettings { it.copy(eraseOriginalText = nextErase) }
+        if (bmp != null && blocks.isNotEmpty()) {
+            viewModelScope.launch {
+                val rendered = ImageTextInpainter.renderReplacedImage(
+                    original = bmp,
+                    placedBlocks = blocks,
+                    fontScale = settings.value.fontScale,
+                    eraseOriginal = nextErase
+                )
+                _imageState.value = _imageState.value.copy(
+                    editedBitmap = rendered,
+                    isProcessing = false
+                )
+            }
+        }
+    }
+
+    fun saveEditedImage() {
+        val bmp = _imageState.value.editedBitmap ?: _imageState.value.bitmap ?: return
+        viewModelScope.launch {
+            val res = ImageTextInpainter.saveToGallery(getApplication(), bmp)
+            _statusMessage.value = if (res.isSuccess) {
+                "Imagem salva em ${res.getOrNull()}!"
+            } else {
+                "Erro ao salvar: ${res.exceptionOrNull()?.localizedMessage}"
+            }
+        }
+    }
+
+    fun shareEditedImage() {
+        val bmp = _imageState.value.editedBitmap ?: _imageState.value.bitmap ?: return
+        viewModelScope.launch {
+            runCatching { ImageTextInpainter.shareImage(getApplication(), bmp) }
+                .onFailure { _statusMessage.value = "Erro ao compartilhar: ${it.localizedMessage}" }
+        }
+    }
+
     fun clearImage() {
-        _imageState.value = ImageTranslatorUiState()
+        _imageState.value = ImageTranslatorUiState(eraseOriginal = settings.value.eraseOriginalText)
     }
 
     fun processImageBitmap(bitmap: Bitmap, origin: String = "image") {
         val cfg = settings.value
-        _imageState.value = ImageTranslatorUiState(bitmap = bitmap, isProcessing = true)
+        _imageState.value = ImageTranslatorUiState(
+            bitmap = bitmap,
+            isProcessing = true,
+            eraseOriginal = cfg.eraseOriginalText
+        )
 
         viewModelScope.launch {
             try {
@@ -243,12 +293,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     fontScale = cfg.fontScale,
                     comicMode = true,
                     antiOverlap = cfg.comicAntiOverlap,
-                    overlayAlpha = cfg.overlayOpacity
+                    overlayAlpha = if (cfg.eraseOriginalText) 1.0f else cfg.overlayOpacity
+                )
+                val edited = ImageTextInpainter.renderReplacedImage(
+                    original = bitmap,
+                    placedBlocks = placed,
+                    fontScale = cfg.fontScale,
+                    eraseOriginal = cfg.eraseOriginalText
                 )
                 _imageState.value = _imageState.value.copy(
+                    editedBitmap = edited,
                     placedBlocks = placed,
                     isProcessing = false,
-                    summary = "${placed.size} blocos • ${effectiveSource.uppercase()} → ${cfg.targetLang.uppercase()}"
+                    summary = "${placed.size} blocos • ${effectiveSource.uppercase()} → ${cfg.targetLang.uppercase()} • ${if (cfg.eraseOriginalText) "Texto substituído" else "Balões"}"
                 )
                 app.historyStore.add(
                     sourceText = sources.take(3).joinToString(" | ").take(240),

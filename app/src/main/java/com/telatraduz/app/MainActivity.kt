@@ -348,6 +348,9 @@ private fun TelaTraduzRoot(
                         }
                     },
                     onToggleOriginal = { viewModel.toggleImageOriginal() },
+                    onToggleEraseMode = { viewModel.toggleEraseOriginal() },
+                    onSaveImage = { viewModel.saveEditedImage() },
+                    onShareImage = { viewModel.shareEditedImage() },
                     onClear = { viewModel.clearImage() }
                 )
                 3 -> ModelsHistoryScreen(

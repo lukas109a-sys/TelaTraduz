@@ -59,6 +59,12 @@ fun SettingsScreen(
         // OCR & Anti-Overlap Card
         SettingsCard("QUALIDADE E ANTI-SOBREPOSIÇÃO") {
             ToggleRow(
+                title = "Apagar texto original (Inpainting)",
+                subtitle = "Remove o texto em outra língua e escreve em português direto na imagem/balão",
+                checked = settings.eraseOriginalText,
+                onCheckedChange = { v -> onUpdate { it.copy(eraseOriginalText = v) } }
+            )
+            ToggleRow(
                 title = "Anti-sobreposição inteligente",
                 subtitle = "Separa balões e redimensiona a fonte para nunca empilhar palavras em HQs e lojas",
                 checked = settings.comicAntiOverlap,

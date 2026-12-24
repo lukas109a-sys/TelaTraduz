@@ -73,36 +73,26 @@ object ImagePreprocessor {
         val top = (box.top.toInt() - pad).coerceIn(0, h - 1)
         val bottom = (box.bottom.toInt() + pad).coerceIn(0, h - 1)
 
-        var rSum = 0L
-        var gSum = 0L
-        var bSum = 0L
-        var count = 0
-
-        fun addSample(x: Int, y: Int) {
-            val c = bitmap.getPixel(x.coerceIn(0, w - 1), y.coerceIn(0, h - 1))
-            rSum += Color.red(c)
-            gSum += Color.green(c)
-            bSum += Color.blue(c)
-            count++
-        }
-
+        val samples = ArrayList<Int>(36)
         val steps = 8
         for (i in 0..steps) {
             val frac = i.toFloat() / steps
-            val sx = (left + (right - left) * frac).toInt()
-            val sy = (top + (bottom - top) * frac).toInt()
-            addSample(sx, top)
-            addSample(sx, bottom)
-            addSample(left, sy)
-            addSample(right, sy)
+            val sx = (left + (right - left) * frac).toInt().coerceIn(0, w - 1)
+            val sy = (top + (bottom - top) * frac).toInt().coerceIn(0, h - 1)
+            samples.add(bitmap.getPixel(sx, top))
+            samples.add(bitmap.getPixel(sx, bottom))
+            samples.add(bitmap.getPixel(left, sy))
+            samples.add(bitmap.getPixel(right, sy))
         }
 
-        if (count == 0) return 0xEE181B24.toInt() to 0.1f
-        val r = (rSum / count).toInt()
-        val g = (gSum / count).toInt()
-        val b = (bSum / count).toInt()
-        val luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
-        val argb = Color.argb(242, r, g, b)
-        return argb to luma
+        if (samples.isEmpty()) return 0xEE181B24.toInt() to 0.1f
+        val analysis = InpaintingMath.analyzeSamples(samples)
+        val argb = Color.argb(
+            245,
+            Color.red(analysis.medianArgb),
+            Color.green(analysis.medianArgb),
+            Color.blue(analysis.medianArgb)
+        )
+        return argb to analysis.luma
     }
 }
