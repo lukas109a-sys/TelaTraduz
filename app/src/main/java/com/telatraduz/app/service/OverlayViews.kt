@@ -432,71 +432,137 @@ class TranslationOverlayView(
         addView(buildControlBar())
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun buildControlBar(): View {
         val dp = { v: Int -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt() }
+        var expanded = false
+
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(7), dp(10), dp(7))
+            alpha = 0.88f
+            setPadding(dp(6), dp(5), dp(6), dp(5))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(0xD8111520.toInt())
+                setStroke(dp(1), 0x38FFFFFF)
+            }
         }
 
-        fun pill(label: String, accent: Boolean = false, onClick: () -> Unit): TextView {
+        fun pill(
+            label: String,
+            accent: Boolean = false,
+            endMarginDp: Int = 4,
+            onClick: () -> Unit
+        ): TextView {
             return TextView(context).apply {
                 text = label
                 textSize = 11.5f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(if (accent) 0xFF111520.toInt() else Color.WHITE)
-                setPadding(dp(10), dp(6), dp(10), dp(6))
+                setPadding(dp(9), dp(5), dp(9), dp(5))
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = dp(18).toFloat()
+                    cornerRadius = dp(16).toFloat()
                     setColor(if (accent) 0xFFFF7A45.toInt() else 0x26FFFFFF)
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(5) }
+                ).apply { marginEnd = dp(endMarginDp) }
                 setOnClickListener { onClick() }
             }
         }
 
-        val info = TextView(context).apply {
-            text = summaryText
-            textSize = 10.5f
-            maxLines = 1
-            setTextColor(0xCCFFFFFF.toInt())
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        val expandableGroup = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
         }
-        bar.addView(info)
 
-        bar.addView(pill("Orig.") {
+        val langBadge = TextView(context).apply {
+            text = summaryText.substringBefore("•").trim().ifEmpty { summaryText.take(10) }
+            textSize = 10f
+            maxLines = 1
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(0xFFFFB020.toInt())
+            setPadding(dp(6), 0, dp(6), 0)
+        }
+        expandableGroup.addView(langBadge)
+        expandableGroup.addView(pill("Orig.") {
             showOriginalAll = !showOriginalAll
             flippedIds.clear()
             canvasView.invalidate()
         })
         if (onSaveImage != null) {
-            bar.addView(pill("Salvar") { onSaveImage() })
+            expandableGroup.addView(pill("Salvar") { onSaveImage() })
         }
-        bar.addView(pill("Copiar") {
+        expandableGroup.addView(pill("Copiar") {
             val allText = items.joinToString("\n") { it.translatedText }
             copyText(allText)
             Toast.makeText(context, "Tradução completa copiada!", Toast.LENGTH_SHORT).show()
         })
-        bar.addView(pill("↻") { onReTranslate() })
-        bar.addView(pill("✕", accent = true) { onDismiss() })
+        expandableGroup.addView(pill("↻") { onReTranslate() })
+
+        val toggleBtn = pill("⋯") { }
+        toggleBtn.setOnClickListener {
+            expanded = !expanded
+            expandableGroup.visibility = if (expanded) View.VISIBLE else View.GONE
+            toggleBtn.text = if (expanded) "▸" else "⋯"
+            bar.alpha = if (expanded) 0.96f else 0.86f
+        }
+
+        val closeBtn = pill("✕", accent = true, endMarginDp = 0) { onDismiss() }
+
+        val dragHandle = TextView(context).apply {
+            text = "⋮"
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(0xAAFFFFFF.toInt())
+            setPadding(dp(7), dp(4), dp(5), dp(4))
+        }
+
+        bar.addView(dragHandle)
+        bar.addView(expandableGroup)
+        bar.addView(toggleBtn)
+        bar.addView(closeBtn)
+
+        // Allow dragging the mini pill anywhere via its handle or padding so it never covers text
+        var startRawX = 0f
+        var startRawY = 0f
+        var startTransX = 0f
+        var startTransY = 0f
+        val dragListener = View.OnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startRawX = event.rawX
+                    startRawY = event.rawY
+                    startTransX = bar.translationX
+                    startTransY = bar.translationY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - startRawX
+                    val dy = event.rawY - startRawY
+                    val maxLeftShift = -(width - bar.width - dp(16)).coerceAtLeast(0).toFloat()
+                    val maxUpShift = -(height - bar.height - dp(48)).coerceAtLeast(0).toFloat()
+                    bar.translationX = (startTransX + dx).coerceIn(maxLeftShift, dp(8).toFloat())
+                    bar.translationY = (startTransY + dy).coerceIn(maxUpShift, dp(8).toFloat())
+                    true
+                }
+                else -> true
+            }
+        }
+        dragHandle.setOnTouchListener(dragListener)
+        bar.setOnTouchListener(dragListener)
 
         val bottomMargin = navBarBottomPx + dp(12)
         return bar.apply {
             layoutParams = LayoutParams(
-                LayoutParams.MATCH_PARENT,
                 LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM
+                LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.END
             ).apply {
                 setMargins(dp(10), 0, dp(10), bottomMargin)
-            }
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(24).toFloat()
-                setColor(0xEE111520.toInt())
-                setStroke(dp(1), 0x33FFFFFF)
             }
         }
     }
